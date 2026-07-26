@@ -9,5 +9,5 @@ public interface IOrderRepository
     Task<PagedResult<Order>> GetForCustomerAsync(
         string customerEmail, int page, int pageSize, CancellationToken ct = default);
 
-    Task AddAsync(Order order, CancellationToken ct = default);
+    void Add(Order order);
 }

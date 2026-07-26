@@ -22,7 +22,6 @@ public static class ServiceExtensions
 
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IOrderService, OrderService>();
-        services.AddSingleton(TimeProvider.System);
 
         return services;
     }

@@ -21,10 +21,10 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
     [Fact]
     public async Task PlaceOrder_ReturnsCreated_AndComputesTotal()
     {
-        var @event = await CreateEventAsync(capacity: 10, price: 25.00m);
+        var evt = await CreateEventAsync(capacity: 10, price: 25.00m);
 
         var response = await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "fan@example.com", [new OrderLineRequest(@event.Id, 3)]));
+            "fan@example.com", [new OrderLineRequest(evt.Id, 3)]));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<OrderResponse>();
@@ -36,22 +36,22 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
     [Fact]
     public async Task PlaceOrder_DecreasesEventTicketsRemaining()
     {
-        var @event = await CreateEventAsync(capacity: 10);
+        var evt = await CreateEventAsync(capacity: 10);
 
         await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "fan2@example.com", [new OrderLineRequest(@event.Id, 4)]));
+            "fan2@example.com", [new OrderLineRequest(evt.Id, 4)]));
 
-        var refreshed = await client.GetFromJsonAsync<EventResponse>($"/api/events/{@event.Id}");
+        var refreshed = await client.GetFromJsonAsync<EventResponse>($"/api/events/{evt.Id}");
         Assert.Equal(6, refreshed!.TicketsRemaining);
     }
 
     [Fact]
     public async Task PlaceOrder_ReturnsConflict_WhenNotEnoughTicketsRemain()
     {
-        var @event = await CreateEventAsync(capacity: 2);
+        var evt = await CreateEventAsync(capacity: 2);
 
         var response = await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "fan3@example.com", [new OrderLineRequest(@event.Id, 5)]));
+            "fan3@example.com", [new OrderLineRequest(evt.Id, 5)]));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
@@ -76,24 +76,24 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
     [Fact]
     public async Task CancelOrder_ReturnsTicketsToEvent()
     {
-        var @event = await CreateEventAsync(capacity: 10);
+        var evt = await CreateEventAsync(capacity: 10);
         var placed = await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "fan6@example.com", [new OrderLineRequest(@event.Id, 3)]));
+            "fan6@example.com", [new OrderLineRequest(evt.Id, 3)]));
         var order = await placed.Content.ReadFromJsonAsync<OrderResponse>();
 
         var cancelResponse = await client.PostAsync($"/api/orders/{order!.Id}/cancel", content: null);
         Assert.Equal(HttpStatusCode.OK, cancelResponse.StatusCode);
 
-        var refreshedEvent = await client.GetFromJsonAsync<EventResponse>($"/api/events/{@event.Id}");
+        var refreshedEvent = await client.GetFromJsonAsync<EventResponse>($"/api/events/{evt.Id}");
         Assert.Equal(10, refreshedEvent!.TicketsRemaining);
     }
 
     [Fact]
     public async Task CancelOrder_ReturnsConflict_WhenAlreadyCancelled()
     {
-        var @event = await CreateEventAsync(capacity: 10);
+        var evt = await CreateEventAsync(capacity: 10);
         var placed = await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "fan7@example.com", [new OrderLineRequest(@event.Id, 1)]));
+            "fan7@example.com", [new OrderLineRequest(evt.Id, 1)]));
         var order = await placed.Content.ReadFromJsonAsync<OrderResponse>();
 
         await client.PostAsync($"/api/orders/{order!.Id}/cancel", content: null);
@@ -113,9 +113,9 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
     [Fact]
     public async Task GetOrdersForCustomer_ReturnsOnlyThatCustomersOrders()
     {
-        var @event = await CreateEventAsync(capacity: 20);
+        var evt = await CreateEventAsync(capacity: 20);
         await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(
-            "isolated-customer@example.com", [new OrderLineRequest(@event.Id, 1)]));
+            "isolated-customer@example.com", [new OrderLineRequest(evt.Id, 1)]));
 
         var response = await client.GetAsync("/api/customers/isolated-customer@example.com/orders");
         var body = await response.Content.ReadFromJsonAsync<PagedResponse<OrderResponse>>();

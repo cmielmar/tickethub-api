@@ -5,7 +5,7 @@ namespace TicketHub.Api.Models;
 
 public record OrderLineRequest(Guid EventId, int Quantity);
 
-public record PlaceOrderRequest(string CustomerEmail, IReadOnlyList<OrderLineRequest> Lines);
+public record PlaceOrderRequest(string CustomerEmail, IReadOnlyList<OrderLineRequest>? Lines);
 
 public record OrderLineResponse(Guid Id, Guid EventId, int Quantity, decimal UnitPrice)
 {

@@ -14,10 +14,16 @@ tickets to inventory). This is a portfolio/practice project, not a production sy
   captured at the time of purchase (so later event repricing doesn't retroactively change
   historical orders).
 
-Placing an order validates and reserves capacity per event line inside a single transaction;
-cancelling an order returns that capacity. Concurrent purchases against the same event are
-serialized with a `SELECT ... FOR UPDATE` row lock (Postgres) so two requests can't both read
-"2 remaining" and jointly oversell the event.
+Placing an order checks and reserves capacity for each event line, then commits the new order
+and the updated ticket counts in a single `SaveChangesAsync` (EF Core wraps that in one
+transaction, so it's all-or-nothing). Cancelling an order returns that capacity.
+
+**Known limitation:** capacity checking is read-then-write with no concurrency control, so two
+simultaneous orders for the last few tickets can both pass the check and oversell the event.
+Closing that would mean either optimistic concurrency (a `RowVersion` token on `Event`, retrying
+on conflict) or a pessimistic row lock (`SELECT ... FOR UPDATE`). Both were left out on purpose:
+they add real complexity, and the row-lock version can't be meaningfully covered by the SQLite
+based test suite, so it would be shipped effectively untested. Documented rather than half-solved.
 
 ## Architecture
 
@@ -78,20 +84,23 @@ dotnet test
 ```
 
 Tests spin up the full ASP.NET Core pipeline via `WebApplicationFactory<Program>` against a
-private in-memory SQLite database — no Docker or Postgres required. Note: the Postgres-only
-`FOR UPDATE` row-locking path in `EventRepository.GetForUpdateAsync` falls back to a plain
-read on SQLite (see the comment in that file) since SQLite has no equivalent syntax.
+private in-memory SQLite database — no Docker or Postgres required.
 
 ## A note on this build environment
 
-This project was scaffolded and written in a sandboxed environment with no NuGet registry
-access, so **the code has not been compiled or test-run in that environment** — there was no
-way to restore EF Core, xunit, or any other package. Everything here was written carefully by
-hand against known ASP.NET Core 10 / EF Core 10 APIs, but you should run `dotnet restore`,
-`dotnet build`, and `dotnet test` yourself as the first step, and treat this as a strong draft
-rather than a verified-green build. If a package version fails to resolve on restore, bump the
-patch version — the major version (10.x) should be correct. The EF Core migration is likewise
-not included — generate it with `dotnet ef migrations add InitialCreate` once you can restore.
+This project was scaffolded in a sandboxed environment with no NuGet registry access, which
+limits what could be verified there:
+
+- `TicketHub.Domain` and `TicketHub.Api` (controllers, DTOs, auth handler, exception handler)
+  **were compiled clean** — they only need framework references, so they could be type-checked
+  offline.
+- `TicketHub.Infrastructure` and `TicketHub.Tests` **could not be compiled** — they need EF Core
+  and xunit from NuGet. Their contracts were cross-checked by hand against the interfaces they
+  implement, but they have not seen a compiler.
+
+So: run `dotnet restore`, `dotnet build`, and `dotnet test` as the first step. If a package
+version fails to resolve, bump the patch version — the major (10.x) should be correct. The EF
+Core migration is not included; generate it with `dotnet ef migrations add InitialCreate`.
 
 ## What this demonstrates
 
@@ -99,10 +108,10 @@ not included — generate it with `dotnet ef migrations add InitialCreate` once 
   `EventService` and `OrderService` are split by responsibility rather than one large service
   class; repository interfaces mean the Npgsql implementation can be swapped (e.g. for the
   SQLite one used in tests) without touching business logic.
-- **A real concurrency concern, handled deliberately**: overselling an event's capacity under
-  concurrent orders is a genuine race condition, not a hypothetical — `GetForUpdateAsync` takes
-  a row lock inside a transaction specifically to close it, with a documented, deliberate
-  fallback for the SQLite test provider that doesn't support the same locking syntax.
+- **Knowing what to leave out**: the oversell race condition above is identified, explained,
+  and deliberately not solved, with the reasoning written down. Recognising a problem and
+  scoping it out on purpose is a different (and more useful) signal than reaching for the
+  most sophisticated available fix.
 - **EF Core relationships & indexing**: one-to-many `Order → OrderLine`, indexes matched to
   actual query shapes (e.g. `(CustomerEmail, CreatedAt)` supports the customer-orders endpoint's
   filter and sort without an in-memory pass).
@@ -120,10 +129,9 @@ not included — generate it with `dotnet ef migrations add InitialCreate` once 
 - No payment processing — an order is "placed" without any payment step. A real system would
   need a payment gateway integration and likely a `Pending` status before `Placed`.
 - No real user/identity management — a single shared API key rather than per-user JWT/OAuth.
-- Pessimistic locking (`FOR UPDATE`) is a simple, correct way to prevent overselling at this
-  scale; a high-throughput ticketing system would likely need a different strategy (e.g.
-  a pre-reserved inventory counter with optimistic concurrency, or a queue) to avoid
-  serializing all purchases for a popular event through a single row lock.
+- No concurrency control on ticket capacity (see **Known limitation** above) — concurrent
+  orders can oversell. A production system would need optimistic concurrency, a row lock, or
+  a pre-reserved inventory counter, chosen based on expected contention.
 - Pagination is offset-based (`Skip`/`Take`); fine at this scale, would move to keyset
   pagination if a table were expected to reach very large row counts with deep paging.
 - No email/notification on order confirmation or cancellation — out of scope for a demo.

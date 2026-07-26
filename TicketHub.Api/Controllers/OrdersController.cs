@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TicketHub.Api.Models;
-using TicketHub.Domain.Entities;
 using TicketHub.Domain.Services;
 
 namespace TicketHub.Api.Controllers;
@@ -18,7 +17,9 @@ public class OrdersController(IOrderService orderService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<OrderResponse>> PlaceOrder(PlaceOrderRequest request, CancellationToken ct)
     {
-        var lines = request.Lines.Select(l => new OrderLineItem(l.EventId, l.Quantity)).ToList();
+        var lines = (request.Lines ?? [])
+            .Select(line => new OrderLineItem(line.EventId, line.Quantity))
+            .ToList();
         var order = await orderService.PlaceOrderAsync(request.CustomerEmail, lines, ct);
 
         var response = OrderResponse.FromEntity(order);

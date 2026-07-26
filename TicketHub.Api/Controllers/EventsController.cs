@@ -15,12 +15,12 @@ public class EventsController(IEventService eventService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EventResponse>> CreateEvent(CreateEventRequest request, CancellationToken ct)
     {
-        var @event = await eventService.CreateEventAsync(
+        var evt = await eventService.CreateEventAsync(
             request.Name, request.Venue, request.Category, request.StartsAt,
             request.TicketPrice, request.TicketCapacity, ct);
 
-        var response = EventResponse.FromEntity(@event);
-        return CreatedAtAction(nameof(GetEvent), new { eventId = @event.Id }, response);
+        var response = EventResponse.FromEntity(evt);
+        return CreatedAtAction(nameof(GetEvent), new { eventId = evt.Id }, response);
     }
 
     [HttpGet]
@@ -40,7 +40,7 @@ public class EventsController(IEventService eventService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EventResponse>> GetEvent(Guid eventId, CancellationToken ct)
     {
-        var @event = await eventService.GetEventAsync(eventId, ct);
-        return Ok(EventResponse.FromEntity(@event));
+        var evt = await eventService.GetEventAsync(eventId, ct);
+        return Ok(EventResponse.FromEntity(evt));
     }
 }

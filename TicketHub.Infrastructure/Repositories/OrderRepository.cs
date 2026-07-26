@@ -8,7 +8,9 @@ namespace TicketHub.Infrastructure.Repositories;
 public class OrderRepository(TicketHubDbContext dbContext) : IOrderRepository
 {
     public Task<Order?> GetByIdAsync(Guid id, CancellationToken ct = default)
-        => dbContext.Orders.Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id, ct);
+        => dbContext.Orders
+            .Include(o => o.Lines)
+            .FirstOrDefaultAsync(o => o.Id == id, ct);
 
     public async Task<PagedResult<Order>> GetForCustomerAsync(
         string customerEmail, int page, int pageSize, CancellationToken ct = default)
@@ -27,6 +29,5 @@ public class OrderRepository(TicketHubDbContext dbContext) : IOrderRepository
         return new PagedResult<Order>(items, page, pageSize, totalCount);
     }
 
-    public async Task AddAsync(Order order, CancellationToken ct = default)
-        => await dbContext.Orders.AddAsync(order, ct);
+    public void Add(Order order) => dbContext.Orders.Add(order);
 }

@@ -4,8 +4,7 @@ using TicketHub.Domain.Repositories;
 
 namespace TicketHub.Domain.Services;
 
-public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWork, TimeProvider timeProvider)
-    : IEventService
+public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWork) : IEventService
 {
     public async Task<Event> CreateEventAsync(
         string name, string venue, string category, DateTimeOffset startsAt,
@@ -14,6 +13,16 @@ public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWo
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new DomainValidationException("Event name is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(venue))
+        {
+            throw new DomainValidationException("Venue is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(category))
+        {
+            throw new DomainValidationException("Category is required.");
         }
 
         if (ticketCapacity <= 0)
@@ -26,7 +35,7 @@ public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWo
             throw new DomainValidationException("Ticket price cannot be negative.");
         }
 
-        var @event = new Event
+        var evt = new Event
         {
             Id = Guid.NewGuid(),
             Name = name,
@@ -36,12 +45,12 @@ public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWo
             TicketPrice = ticketPrice,
             TicketCapacity = ticketCapacity,
             TicketsSold = 0,
-            CreatedAt = timeProvider.GetUtcNow(),
+            CreatedAt = DateTimeOffset.UtcNow,
         };
 
-        await eventRepository.AddAsync(@event, ct);
+        eventRepository.Add(evt);
         await unitOfWork.SaveChangesAsync(ct);
-        return @event;
+        return evt;
     }
 
     public async Task<Event> GetEventAsync(Guid eventId, CancellationToken ct = default)
