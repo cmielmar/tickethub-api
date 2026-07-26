@@ -1,9 +1,28 @@
 # TicketHub API
 
-A small ASP.NET Core Web API for event ticket sales: create events with a fixed ticket
+![CI](https://github.com/USERNAME/tickethub-api/actions/workflows/ci.yml/badge.svg)
+
+A compact ASP.NET Core Web API for event ticket sales: create events with a fixed ticket
 capacity, place multi-line orders against one or more events, and cancel orders (returning
-tickets to inventory). This is a portfolio/practice project, not a production system — see
-**Tradeoffs & what's simplified** below for what's deliberately left out.
+tickets to inventory).
+
+Deliberately layered and boring — no CQRS, no mediator, no mapping library. The point is
+readable code with the dependency direction and testing story done properly; see
+**Tradeoffs & what's simplified** for what was left out on purpose.
+
+## API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/events` | Create an event |
+| `GET` | `/api/events` | List events (paged, filter by category) |
+| `GET` | `/api/events/{eventId}` | Get one event |
+| `POST` | `/api/orders` | Place an order across one or more events |
+| `GET` | `/api/orders/{orderId}` | Get one order |
+| `GET` | `/api/customers/{customerEmail}/orders` | List a customer's orders (paged) |
+| `POST` | `/api/orders/{orderId}/cancel` | Cancel an order, returning tickets to inventory |
+
+All routes require an `X-Api-Key` header.
 
 ## Domain
 
@@ -66,10 +85,8 @@ dev key (see `appsettings.json`): `local-dev-key-change-me`.
 # 1. Start Postgres only
 docker compose up postgres -d
 
-# 2. Restore, then generate the initial migration (not included in this repo —
-#    see "A note on this build environment" below)
+# 2. Apply the schema
 cd TicketHub.Infrastructure
-dotnet ef migrations add InitialCreate --startup-project ../TicketHub.Api
 dotnet ef database update --startup-project ../TicketHub.Api
 
 # 3. Run the API
@@ -85,22 +102,6 @@ dotnet test
 
 Tests spin up the full ASP.NET Core pipeline via `WebApplicationFactory<Program>` against a
 private in-memory SQLite database — no Docker or Postgres required.
-
-## A note on this build environment
-
-This project was scaffolded in a sandboxed environment with no NuGet registry access, which
-limits what could be verified there:
-
-- `TicketHub.Domain` and `TicketHub.Api` (controllers, DTOs, auth handler, exception handler)
-  **were compiled clean** — they only need framework references, so they could be type-checked
-  offline.
-- `TicketHub.Infrastructure` and `TicketHub.Tests` **could not be compiled** — they need EF Core
-  and xunit from NuGet. Their contracts were cross-checked by hand against the interfaces they
-  implement, but they have not seen a compiler.
-
-So: run `dotnet restore`, `dotnet build`, and `dotnet test` as the first step. If a package
-version fails to resolve, bump the patch version — the major (10.x) should be correct. The EF
-Core migration is not included; generate it with `dotnet ef migrations add InitialCreate`.
 
 ## What this demonstrates
 
