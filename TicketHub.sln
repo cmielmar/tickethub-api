@@ -1,0 +1,40 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketHub.Domain", "TicketHub.Domain\TicketHub.Domain.csproj", "{30D38C7B-5952-4E86-A0A1-90B956933A7D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketHub.Infrastructure", "TicketHub.Infrastructure\TicketHub.Infrastructure.csproj", "{6B2F54B3-9164-4DDB-8BAB-37051FC2FE85}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketHub.Api", "TicketHub.Api\TicketHub.Api.csproj", "{32DA8683-3571-49AF-9E06-839C70F83909}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketHub.Tests", "TicketHub.Tests\TicketHub.Tests.csproj", "{5A097C61-FCDD-4D6C-865A-D930BFC1F8B1}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{30D38C7B-5952-4E86-A0A1-90B956933A7D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{30D38C7B-5952-4E86-A0A1-90B956933A7D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{30D38C7B-5952-4E86-A0A1-90B956933A7D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{30D38C7B-5952-4E86-A0A1-90B956933A7D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6B2F54B3-9164-4DDB-8BAB-37051FC2FE85}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6B2F54B3-9164-4DDB-8BAB-37051FC2FE85}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6B2F54B3-9164-4DDB-8BAB-37051FC2FE85}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6B2F54B3-9164-4DDB-8BAB-37051FC2FE85}.Release|Any CPU.Build.0 = Release|Any CPU
+		{32DA8683-3571-49AF-9E06-839C70F83909}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{32DA8683-3571-49AF-9E06-839C70F83909}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{32DA8683-3571-49AF-9E06-839C70F83909}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{32DA8683-3571-49AF-9E06-839C70F83909}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5A097C61-FCDD-4D6C-865A-D930BFC1F8B1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5A097C61-FCDD-4D6C-865A-D930BFC1F8B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5A097C61-FCDD-4D6C-865A-D930BFC1F8B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5A097C61-FCDD-4D6C-865A-D930BFC1F8B1}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
