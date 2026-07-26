@@ -1,136 +1,93 @@
 # TicketHub API
 
-A compact ASP.NET Core Web API for event ticket sales: create events with a fixed ticket
-capacity, place multi-line orders against one or more events, and cancel orders (returning
-tickets to inventory).
+Event ticket sales API. Create events with a fixed capacity, place orders across one or more
+events, cancel an order to return the tickets.
 
-Deliberately layered and boring — no CQRS, no mediator, no mapping library. The point is
-readable code with the dependency direction and testing story done properly; see
-**Tradeoffs & what's simplified** for what was left out on purpose.
+Plain layered ASP.NET Core — no CQRS, no mediator, no mapping library. I wanted something small
+enough to read in one sitting.
 
-## API
+## Endpoints
 
-| Method | Route | Purpose |
+| Method | Route | |
 | --- | --- | --- |
 | `POST` | `/api/events` | Create an event |
-| `GET` | `/api/events` | List events (paged, filter by category) |
+| `GET` | `/api/events` | List events (paged, optional category filter) |
 | `GET` | `/api/events/{eventId}` | Get one event |
-| `POST` | `/api/orders` | Place an order across one or more events |
+| `POST` | `/api/orders` | Place an order |
 | `GET` | `/api/orders/{orderId}` | Get one order |
-| `GET` | `/api/customers/{customerEmail}/orders` | List a customer's orders (paged) |
-| `POST` | `/api/orders/{orderId}/cancel` | Cancel an order, returning tickets to inventory |
+| `GET` | `/api/customers/{customerEmail}/orders` | A customer's orders (paged) |
+| `POST` | `/api/orders/{orderId}/cancel` | Cancel an order |
 
-All routes require an `X-Api-Key` header.
+Everything needs an `X-Api-Key` header.
 
-## Domain
+## Model
 
-- **Event** — a ticketed event (name, venue, category, start time, ticket price, capacity).
-  `TicketsRemaining` is computed from `TicketCapacity - TicketsSold`.
-- **Order** — a customer's order, containing one or more lines. Status: `Placed` → `Cancelled`.
-- **OrderLine** — a quantity of tickets for one event within an order, with the unit price
-  captured at the time of purchase (so later event repricing doesn't retroactively change
-  historical orders).
+Three entities. `Event` holds capacity and a `TicketsSold` counter, `Order` has a status and
+many `OrderLine`s, and each line stores the quantity plus the unit price at the time of
+purchase — so repricing an event later doesn't rewrite old orders.
 
-Placing an order checks and reserves capacity for each event line, then commits the new order
-and the updated ticket counts in a single `SaveChangesAsync` (EF Core wraps that in one
-transaction, so it's all-or-nothing). Cancelling an order returns that capacity.
+Placing an order checks remaining capacity per line, bumps `TicketsSold`, and saves the order
+and the updated counters in one `SaveChangesAsync`, which EF Core runs in a single transaction.
+Cancelling reverses it.
 
-**Known limitation:** capacity checking is read-then-write with no concurrency control, so two
-simultaneous orders for the last few tickets can both pass the check and oversell the event.
-Closing that would mean either optimistic concurrency (a `RowVersion` token on `Event`, retrying
-on conflict) or a pessimistic row lock (`SELECT ... FOR UPDATE`). Both were left out on purpose:
-they add real complexity, and the row-lock version can't be meaningfully covered by the SQLite
-based test suite, so it would be shipped effectively untested. Documented rather than half-solved.
+There's a race here worth being upfront about: capacity is read and then written with nothing
+in between, so two orders arriving at the same time for the last two tickets can both succeed.
+Fixing it properly means a `RowVersion` on `Event` with retry, or a `SELECT ... FOR UPDATE`
+row lock. I skipped both — the lock version in particular can't be tested against SQLite,
+and shipping an untested lock seemed worse than documenting the gap.
 
-## Architecture
+## Projects
 
 ```
-TicketHub.Domain           Entities, enums, repository interfaces, domain exceptions, and
-                            EventService/OrderService (business rules). No dependency on
-                            EF Core, ASP.NET Core, or any framework.
-
-TicketHub.Infrastructure    EF Core DbContext, entity configurations (indexes, relationships),
-                            repository implementations, Npgsql provider, DI registration.
-                            Depends on Domain only.
-
-TicketHub.Api               Controllers, Program.cs, API-key auth handler, centralized
-                            ProblemDetails exception mapping. Depends on Domain + Infrastructure.
-
-TicketHub.Tests             Integration tests via WebApplicationFactory, running the real
-                            pipeline (auth, exception handling, controllers) against an
-                            in-memory SQLite database instead of Postgres.
+TicketHub.Domain          entities, repository interfaces, exceptions, EventService/OrderService
+TicketHub.Infrastructure  EF Core, DbContext, configurations, repository implementations
+TicketHub.Api             controllers, API-key auth, ProblemDetails exception mapping
+TicketHub.Tests           integration tests over the real pipeline, against in-memory SQLite
 ```
 
-Dependencies point from Api → Infrastructure → Domain, and Domain has no outward dependencies
-(Dependency Inversion Principle) — `EventService`/`OrderService` are testable without EF Core
-or a database at all, since they only depend on repository *interfaces*.
+Domain doesn't reference EF Core or ASP.NET Core, and it owns the repository interfaces —
+Infrastructure implements them. So the services can be tested with fakes and no database.
+Errors are mapped in one place: `NotFoundException` → 404, `ConflictException` → 409,
+`DomainValidationException` → 400, anything else → 500.
 
 ## Running it
-
-### With Docker (Postgres + API)
 
 ```bash
 docker compose up --build
 ```
 
-The API listens on `http://localhost:8080`. Swagger UI is available at `/swagger` when
-`ASPNETCORE_ENVIRONMENT=Development`. All endpoints require an `X-Api-Key` header — default
-dev key (see `appsettings.json`): `local-dev-key-change-me`.
+API on `http://localhost:8080`, Swagger at `/swagger`. Dev key is in `appsettings.json`
+(`local-dev-key-change-me`).
 
-### Locally (without Docker)
+Without Docker:
 
 ```bash
-# 1. Start Postgres only
 docker compose up postgres -d
 
-# 2. Apply the schema
 cd TicketHub.Infrastructure
 dotnet ef database update --startup-project ../TicketHub.Api
 
-# 3. Run the API
 cd ../TicketHub.Api
 dotnet run
 ```
 
-### Tests
+## Tests
 
 ```bash
 dotnet test
 ```
 
-Tests spin up the full ASP.NET Core pipeline via `WebApplicationFactory<Program>` against a
-private in-memory SQLite database — no Docker or Postgres required.
+These go through `WebApplicationFactory`, so real HTTP requests hit the real pipeline —
+auth, routing, model binding, error handling. They run against in-memory SQLite, so there's
+nothing to install or start first. Covered: the happy paths, 404s, overselling, cancelling
+twice, bad input, and missing or wrong API keys.
 
-## What this demonstrates
+## Left out on purpose
 
-- **SOLID in practice**: Domain has zero framework dependencies (Dependency Inversion);
-  `EventService` and `OrderService` are split by responsibility rather than one large service
-  class; repository interfaces mean the Npgsql implementation can be swapped (e.g. for the
-  SQLite one used in tests) without touching business logic.
-- **Knowing what to leave out**: the oversell race condition above is identified, explained,
-  and deliberately not solved, with the reasoning written down. Recognising a problem and
-  scoping it out on purpose is a different (and more useful) signal than reaching for the
-  most sophisticated available fix.
-- **EF Core relationships & indexing**: one-to-many `Order → OrderLine`, indexes matched to
-  actual query shapes (e.g. `(CustomerEmail, CreatedAt)` supports the customer-orders endpoint's
-  filter and sort without an in-memory pass).
-- **Consistent error handling**: a single `IExceptionHandler` maps domain exceptions
-  (`NotFoundException`, `ConflictException`, `DomainValidationException`) to RFC 7807
-  `ProblemDetails` responses with correct status codes.
-- **Integration testing**: `WebApplicationFactory` tests exercise real HTTP requests through
-  the real pipeline — auth, routing, model binding, exception handling. Covers happy path,
-  404, conflict (overselling, double-cancel), validation, and auth edge cases.
-- **A real Adapter**: `EventRepository`/`OrderRepository` adapt EF Core's `DbContext` to the
-  Domain-owned repository interfaces — Domain and Api never reference EF Core directly.
-
-## Tradeoffs & what's simplified
-
-- No payment processing — an order is "placed" without any payment step. A real system would
-  need a payment gateway integration and likely a `Pending` status before `Placed`.
-- No real user/identity management — a single shared API key rather than per-user JWT/OAuth.
-- No concurrency control on ticket capacity (see **Known limitation** above) — concurrent
-  orders can oversell. A production system would need optimistic concurrency, a row lock, or
-  a pre-reserved inventory counter, chosen based on expected contention.
-- Pagination is offset-based (`Skip`/`Take`); fine at this scale, would move to keyset
-  pagination if a table were expected to reach very large row counts with deep paging.
-- No email/notification on order confirmation or cancellation — out of scope for a demo.
+- No payments. An order is placed without one; a real system would want a gateway and probably
+  a `Pending` status first.
+- No user accounts — one shared API key instead of JWT or OAuth.
+- No concurrency control on capacity, as above.
+- Offset pagination (`Skip`/`Take`). Fine here; you'd want keyset pagination if the tables got
+  large and people paged deep into them.
+- No confirmation emails.
