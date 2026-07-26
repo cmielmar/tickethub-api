@@ -6,3 +6,6 @@ obj/
 *.db
 *.db-shm
 *.db-wal
+
+# personal notes, not part of the project
+docs/architecture-notes.md
