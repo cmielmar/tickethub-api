@@ -1,7 +1,5 @@
 # TicketHub API
 
-![CI](https://github.com/USERNAME/tickethub-api/actions/workflows/ci.yml/badge.svg)
-
 A compact ASP.NET Core Web API for event ticket sales: create events with a fixed ticket
 capacity, place multi-line orders against one or more events, and cancel orders (returning
 tickets to inventory).
