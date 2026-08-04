@@ -26,15 +26,28 @@ Three entities. `Event` holds capacity and a `TicketsSold` counter, `Order` has 
 many `OrderLine`s, and each line stores the quantity plus the unit price at the time of
 purchase — so repricing an event later doesn't rewrite old orders.
 
-Placing an order checks remaining capacity per line, bumps `TicketsSold`, and saves the order
-and the updated counters in one `SaveChangesAsync`, which EF Core runs in a single transaction.
-Cancelling reverses it.
+The entities enforce their own rules rather than relying on the services to remember. Every property
+has a private setter and every change goes through a method:
+
+- `Event.SellTickets()` refuses to sell more than remain; `Event.ReleaseTickets()` won't take
+  `TicketsSold` below zero. Those two are the only way the counter moves.
+- `Order.AddLine()` recalculates `TotalAmount` on every call, so the total can't drift from the lines
+  it's meant to sum.
+- `Order.Cancel()` owns both `Status` and `CancelledAt` — two fields that must move together — and
+  refuses a second cancellation.
+- All three have validating constructors, so an invalid entity can't be built in the first place.
+
+Placing an order mutates the events and inserts the order, then commits once — a single transaction,
+so a partial failure can't oversell.
+
+Deliberately stopped there: no aggregate roots, no domain events, no value objects. Three invariants
+don't warrant them.
 
 There's a race here worth being upfront about: capacity is read and then written with nothing
 in between, so two orders arriving at the same time for the last two tickets can both succeed.
 Fixing it properly means a `RowVersion` on `Event` with retry, or a `SELECT ... FOR UPDATE`
-row lock. I skipped both — the lock version in particular can't be tested against SQLite,
-and shipping an untested lock seemed worse than documenting the gap.
+row lock. I skipped both and documented the gap rather than shipping something I hadn't
+exercised under contention.
 
 ## Projects
 
@@ -42,11 +55,16 @@ and shipping an untested lock seemed worse than documenting the gap.
 TicketHub.Domain          entities, repository interfaces, exceptions, EventService/OrderService
 TicketHub.Infrastructure  EF Core, DbContext, configurations, repository implementations
 TicketHub.Api             controllers, API-key auth, ProblemDetails exception mapping
-TicketHub.Tests           integration tests over the real pipeline, against in-memory SQLite
+TicketHub.Tests           integration tests over the real pipeline, against real PostgreSQL
 ```
 
-Domain doesn't reference EF Core or ASP.NET Core, and it owns the repository interfaces —
-Infrastructure implements them. So the services can be tested with fakes and no database.
+Domain doesn't reference EF Core or ASP.NET Core — its csproj has no package or project references
+at all — and it owns the repository interfaces, which Infrastructure implements.
+
+One honest caveat about that: persistence still works through EF Core's change tracker, so mutating a
+loaded entity is saved by the shared `SaveChangesAsync` without any repository call. The interfaces
+don't express that, so this isn't the ORM-independence it might look like.
+
 Errors are mapped in one place: `NotFoundException` → 404, `ConflictException` → 409,
 `DomainValidationException` → 400, anything else → 500.
 
@@ -57,9 +75,10 @@ docker compose up --build
 ```
 
 API on `http://localhost:8080`, Swagger at `/swagger`. Dev key is in `appsettings.json`
-(`local-dev-key-change-me`).
+(`local-dev-key-change-me`). In Development, the API applies EF Core migrations on startup,
+so a fresh compose database is ready on first boot.
 
-Without Docker:
+Or run the API from the CLI against Postgres in a container:
 
 ```bash
 docker compose up postgres -d
@@ -77,10 +96,16 @@ dotnet run
 dotnet test
 ```
 
-These go through `WebApplicationFactory`, so real HTTP requests hit the real pipeline —
-auth, routing, model binding, error handling. They run against in-memory SQLite, so there's
-nothing to install or start first. Covered: the happy paths, 404s, overselling, cancelling
-twice, bad input, and missing or wrong API keys.
+Needs Docker running. These go through `WebApplicationFactory`, so real HTTP requests hit the
+real pipeline — auth, routing, model binding, error handling — and Testcontainers starts a
+throwaway PostgreSQL container per test class, so they run against the same database engine as
+production. Covered: the happy paths, 404s, overselling, cancelling twice, bad input, and
+missing or wrong API keys.
+
+I started with in-memory SQLite to avoid the Docker dependency and swapped it out after hitting
+the reason not to: EF Core's SQLite provider refuses to `ORDER BY` a `DateTimeOffset`, so every
+paged query threw at runtime while the rest of the suite stayed green. A test database with
+different semantics from the real one tells you things that aren't true.
 
 ## Left out on purpose
 
@@ -89,5 +114,6 @@ twice, bad input, and missing or wrong API keys.
 - No user accounts — one shared API key instead of JWT or OAuth.
 - No concurrency control on capacity, as above.
 - Offset pagination (`Skip`/`Take`). Fine here; you'd want keyset pagination if the tables got
-  large and people paged deep into them.
+  large and people paged deep into them. Page inputs are still bounded at the API edge so invalid
+  values return a 400 instead of leaking into EF.
 - No confirmation emails.

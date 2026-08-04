@@ -1,50 +1,44 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using TicketHub.Infrastructure.Persistence;
+using Testcontainers.PostgreSql;
+using Xunit;
 
 namespace TicketHub.Tests.Infrastructure;
 
 /// <summary>
-/// Boots the real API pipeline (auth, exception handling, controllers) against a private
-/// SQLite in-memory database instead of Postgres, so tests don't need a running database.
+/// Boots the real API pipeline against a real PostgreSQL instance in a throwaway container,
+/// so the tests exercise the same database provider as production. Requires Docker to be running.
+/// One container per test class, torn down afterwards.
 /// </summary>
-public class CustomWebApplicationFactory : WebApplicationFactory<Program>
+public class CustomWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly SqliteConnection connection = new("DataSource=:memory:");
+    private readonly PostgreSqlContainer container = new PostgreSqlBuilder()
+        .WithImage("postgres:16-alpine")
+        .Build();
 
     public const string ValidApiKey = "local-dev-key-change-me";
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    public async Task InitializeAsync()
     {
-        connection.Open();
+        await container.StartAsync();
 
-        builder.ConfigureServices(services =>
-        {
-            var descriptor = services.SingleOrDefault(
-                d => d.ServiceType == typeof(DbContextOptions<TicketHubDbContext>));
-            if (descriptor is not null)
-            {
-                services.Remove(descriptor);
-            }
-
-            services.AddDbContext<TicketHubDbContext>(options => options.UseSqlite(connection));
-
-            using var scope = services.BuildServiceProvider().CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<TicketHubDbContext>();
-            dbContext.Database.EnsureCreated();
-        });
+        // Touching Services builds the host and applies startup migrations, so the container
+        // must already be started to hand over a connection string.
+        using var scope = Services.CreateScope();
     }
 
-    protected override void Dispose(bool disposing)
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        base.Dispose(disposing);
-        if (disposing)
-        {
-            connection.Dispose();
-        }
+        // The infrastructure layer reads this key from configuration, so overriding the setting
+        // is enough — no need to unpick and re-register the DbContext in the container.
+        builder.UseSetting("ConnectionStrings:TicketHubDb", container.GetConnectionString());
+    }
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await container.DisposeAsync();
     }
 
     public HttpClient CreateAuthenticatedClient()

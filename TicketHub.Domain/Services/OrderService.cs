@@ -1,5 +1,4 @@
 using TicketHub.Domain.Entities;
-using TicketHub.Domain.Enums;
 using TicketHub.Domain.Exceptions;
 using TicketHub.Domain.Repositories;
 
@@ -13,53 +12,28 @@ public class OrderService(
     public async Task<Order> PlaceOrderAsync(
         string customerEmail, IReadOnlyList<OrderLineItem> lines, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(customerEmail))
-        {
-            throw new DomainValidationException("Customer email is required.");
-        }
-
         if (lines.Count == 0)
         {
             throw new DomainValidationException("An order must contain at least one line.");
         }
 
+        // Rejects the whole request before any event is touched; Order and Event validate again
+        // for their own sakes, since they're reachable from anywhere in the domain.
         if (lines.Any(line => line.Quantity <= 0))
         {
             throw new DomainValidationException("Line quantities must be greater than zero.");
         }
 
-        var order = new Order
-        {
-            Id = Guid.NewGuid(),
-            CustomerEmail = customerEmail,
-            Status = OrderStatus.Placed,
-            CreatedAt = DateTimeOffset.UtcNow,
-        };
+        var order = new Order(customerEmail, DateTimeOffset.UtcNow);
 
         foreach (var line in lines)
         {
             var evt = await eventRepository.GetByIdAsync(line.EventId, ct)
                 ?? throw new NotFoundException(nameof(Event), line.EventId);
 
-            if (evt.TicketsRemaining < line.Quantity)
-            {
-                throw new ConflictException(
-                    $"Only {evt.TicketsRemaining} ticket(s) remaining for '{evt.Name}', but {line.Quantity} were requested.");
-            }
-
-            evt.TicketsSold += line.Quantity;
-
-            order.Lines.Add(new OrderLine
-            {
-                Id = Guid.NewGuid(),
-                OrderId = order.Id,
-                EventId = evt.Id,
-                Quantity = line.Quantity,
-                UnitPrice = evt.TicketPrice,
-            });
+            evt.SellTickets(line.Quantity);
+            order.AddLine(evt.Id, line.Quantity, evt.TicketPrice);
         }
-
-        order.TotalAmount = order.Lines.Sum(line => line.UnitPrice * line.Quantity);
 
         orderRepository.Add(order);
 
@@ -81,21 +55,17 @@ public class OrderService(
         var order = await orderRepository.GetByIdAsync(orderId, ct)
             ?? throw new NotFoundException(nameof(Order), orderId);
 
-        if (order.Status == OrderStatus.Cancelled)
-        {
-            throw new ConflictException($"Order '{orderId}' has already been cancelled.");
-        }
+        // Cancel first: it rejects an already-cancelled order before any tickets are released,
+        // so a double cancel can't hand stock back twice.
+        order.Cancel(DateTimeOffset.UtcNow);
 
         foreach (var line in order.Lines)
         {
             var evt = await eventRepository.GetByIdAsync(line.EventId, ct)
                 ?? throw new NotFoundException(nameof(Event), line.EventId);
 
-            evt.TicketsSold -= line.Quantity;
+            evt.ReleaseTickets(line.Quantity);
         }
-
-        order.Status = OrderStatus.Cancelled;
-        order.CancelledAt = DateTimeOffset.UtcNow;
 
         await unitOfWork.SaveChangesAsync(ct);
         return order;

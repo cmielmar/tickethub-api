@@ -24,6 +24,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # Integration tests run against in-memory SQLite, so no database service is needed.
+      # Testcontainers starts its own PostgreSQL container, so no `services:` block is needed —
+      # the GitHub-hosted Ubuntu runners already have a Docker daemon available.
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal

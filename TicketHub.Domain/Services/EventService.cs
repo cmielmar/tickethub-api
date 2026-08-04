@@ -10,43 +10,9 @@ public class EventService(IEventRepository eventRepository, IUnitOfWork unitOfWo
         string name, string venue, string category, DateTimeOffset startsAt,
         decimal ticketPrice, int ticketCapacity, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new DomainValidationException("Event name is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(venue))
-        {
-            throw new DomainValidationException("Venue is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            throw new DomainValidationException("Category is required.");
-        }
-
-        if (ticketCapacity <= 0)
-        {
-            throw new DomainValidationException("Ticket capacity must be greater than zero.");
-        }
-
-        if (ticketPrice < 0)
-        {
-            throw new DomainValidationException("Ticket price cannot be negative.");
-        }
-
-        var evt = new Event
-        {
-            Id = Guid.NewGuid(),
-            Name = name,
-            Venue = venue,
-            Category = category,
-            StartsAt = startsAt,
-            TicketPrice = ticketPrice,
-            TicketCapacity = ticketCapacity,
-            TicketsSold = 0,
-            CreatedAt = DateTimeOffset.UtcNow,
-        };
+        // Validation lives in the constructor, so an invalid Event can't be built at all.
+        var evt = new Event(
+            name, venue, category, startsAt, ticketPrice, ticketCapacity, DateTimeOffset.UtcNow);
 
         eventRepository.Add(evt);
         await unitOfWork.SaveChangesAsync(ct);

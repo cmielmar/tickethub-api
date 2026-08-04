@@ -29,6 +29,11 @@ public class EventsController(IEventService eventService) : ControllerBase
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] string? category = null,
         CancellationToken ct = default)
     {
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            return ValidationProblem("Page must be at least 1 and pageSize must be between 1 and 100.");
+        }
+
         var result = await eventService.GetEventsAsync(page, pageSize, category, ct);
         return Ok(new PagedResponse<EventResponse>(
             result.Items.Select(EventResponse.FromEntity).ToList(),

@@ -69,4 +69,12 @@ public class EventsApiTests(CustomWebApplicationFactory factory) : IClassFixture
         Assert.Single(body!.Items);
         Assert.True(body.TotalCount >= 2);
     }
+
+    [Fact]
+    public async Task GetEvents_ReturnsBadRequest_ForInvalidPagination()
+    {
+        var response = await client.GetAsync("/api/events?page=0&pageSize=20");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

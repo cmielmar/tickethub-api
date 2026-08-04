@@ -20,5 +20,11 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .WithOne()
             .HasForeignKey(l => l.OrderId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Lines is exposed as IReadOnlyList, so EF must populate the backing field rather than
+        // going through the property.
+        builder.Metadata
+            .FindNavigation(nameof(Order.Lines))!
+            .SetPropertyAccessMode(PropertyAccessMode.Field);
     }
 }

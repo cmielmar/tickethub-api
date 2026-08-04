@@ -40,6 +40,11 @@ public class OrdersController(IOrderService orderService) : ControllerBase
     public async Task<ActionResult<PagedResponse<OrderResponse>>> GetOrdersForCustomer(
         string customerEmail, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
     {
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            return ValidationProblem("Page must be at least 1 and pageSize must be between 1 and 100.");
+        }
+
         var result = await orderService.GetOrdersForCustomerAsync(customerEmail, page, pageSize, ct);
         return Ok(new PagedResponse<OrderResponse>(
             result.Items.Select(OrderResponse.FromEntity).ToList(),

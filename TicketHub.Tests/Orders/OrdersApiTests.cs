@@ -123,4 +123,12 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.All(body!.Items, o => Assert.Equal("isolated-customer@example.com", o.CustomerEmail));
     }
+
+    [Fact]
+    public async Task GetOrdersForCustomer_ReturnsBadRequest_ForInvalidPagination()
+    {
+        var response = await client.GetAsync("/api/customers/fan@example.com/orders?page=1&pageSize=0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

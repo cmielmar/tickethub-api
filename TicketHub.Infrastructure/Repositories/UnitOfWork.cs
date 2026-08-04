@@ -5,6 +5,8 @@ namespace TicketHub.Infrastructure.Repositories;
 
 public class UnitOfWork(TicketHubDbContext dbContext) : IUnitOfWork
 {
-    public Task<int> SaveChangesAsync(CancellationToken ct = default)
+    // Task<int> is assignable to Task, so the affected-row count stays available to EF internally
+    // without leaking into the domain's contract.
+    public Task SaveChangesAsync(CancellationToken ct = default)
         => dbContext.SaveChangesAsync(ct);
 }
