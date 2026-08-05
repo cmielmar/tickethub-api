@@ -88,14 +88,17 @@ public class RefundPolicyTests
         Assert.Equal(75.00m, refund); // 50.00 + 25.00 + 0.00
     }
 
+    /// <summary>
+    /// A kind with no policy behind it is caught when the calculator is built, not on the first
+    /// cancellation that happens to need it — so a missing registration can't lie dormant.
+    /// </summary>
     [Fact]
-    public void Calculator_RejectsAPolicyNobodyRegistered()
+    public void Calculator_RefusesToBeBuiltWithAKindLeftUnhandled()
     {
-        var calculator = new RefundCalculator([new FullRefundPolicy()]);
-        var tiered = EventStartingIn(TimeSpan.FromDays(3), RefundPolicyKind.Tiered);
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => new RefundCalculator([new FullRefundPolicy(), new TieredRefundPolicy()]));
 
-        Assert.Throws<NotSupportedException>(
-            () => calculator.CalculateRefund([(Line(tiered.Id), tiered)], Now));
+        Assert.Contains(nameof(RefundPolicyKind.NonRefundable), ex.Message);
     }
 
     [Fact]
