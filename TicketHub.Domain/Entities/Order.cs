@@ -37,6 +37,9 @@ public class Order
     /// </summary>
     public decimal TotalAmount { get; private set; }
 
+    /// <summary>Null until the order is cancelled; then what the refund policies awarded back.</summary>
+    public decimal? RefundAmount { get; private set; }
+
     public IReadOnlyList<OrderLine> Lines => lines;
 
     public void AddLine(Guid eventId, int quantity, decimal unitPrice)
@@ -60,14 +63,28 @@ public class Order
         TotalAmount = lines.Sum(line => line.UnitPrice * line.Quantity);
     }
 
-    public void Cancel(DateTimeOffset cancelledAt)
+    public void Cancel(DateTimeOffset cancelledAt, decimal refundAmount)
     {
         if (Status == OrderStatus.Cancelled)
         {
             throw new ConflictException($"Order '{Id}' has already been cancelled.");
         }
 
+        if (refundAmount < 0)
+        {
+            throw new DomainValidationException("Refund amount cannot be negative.");
+        }
+
+        // A policy that returned more than the customer paid is a bug in the policy, and the
+        // entity is the last place that can still catch it before it reaches the ledger.
+        if (refundAmount > TotalAmount)
+        {
+            throw new DomainValidationException(
+                $"Refund of {refundAmount} exceeds the order total of {TotalAmount}.");
+        }
+
         Status = OrderStatus.Cancelled;
         CancelledAt = cancelledAt;
+        RefundAmount = refundAmount;
     }
 }

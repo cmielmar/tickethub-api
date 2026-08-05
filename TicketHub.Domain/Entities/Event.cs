@@ -1,3 +1,4 @@
+using TicketHub.Domain.Enums;
 using TicketHub.Domain.Exceptions;
 
 namespace TicketHub.Domain.Entities;
@@ -16,6 +17,7 @@ public class Event
         DateTimeOffset startsAt,
         decimal ticketPrice,
         int ticketCapacity,
+        RefundPolicyKind refundPolicy,
         DateTimeOffset createdAt)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -43,6 +45,13 @@ public class Event
             throw new DomainValidationException("Ticket price cannot be negative.");
         }
 
+        // Model binding will hand over an undefined enum value from a raw JSON number quite
+        // happily, and an event whose policy no strategy handles could never be cancelled.
+        if (!Enum.IsDefined(refundPolicy))
+        {
+            throw new DomainValidationException($"'{refundPolicy}' is not a valid refund policy.");
+        }
+
         Id = Guid.NewGuid();
         Name = name;
         Venue = venue;
@@ -50,6 +59,7 @@ public class Event
         StartsAt = startsAt;
         TicketPrice = ticketPrice;
         TicketCapacity = ticketCapacity;
+        RefundPolicy = refundPolicy;
         CreatedAt = createdAt;
     }
 
@@ -61,6 +71,12 @@ public class Event
     public decimal TicketPrice { get; private set; }
     public int TicketCapacity { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    /// <summary>
+    /// Fixed at construction: which rule decides what a cancelled line is worth back. Selecting
+    /// the matching strategy is <see cref="Refunds.IRefundCalculator"/>'s job, not the entity's.
+    /// </summary>
+    public RefundPolicyKind RefundPolicy { get; private set; }
 
     /// <summary>
     /// Changed only through <see cref="SellTickets"/> and <see cref="ReleaseTickets"/>, so the

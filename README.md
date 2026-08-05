@@ -1,7 +1,7 @@
 # TicketHub API
 
 Event ticket sales API. Create events with a fixed capacity, place orders across one or more
-events, cancel an order to return the tickets.
+events, cancel an order to return the tickets and refund by the event's policy.
 
 Plain layered ASP.NET Core — no CQRS, no mediator, no mapping library. I wanted something small
 enough to read in one sitting.
@@ -33,12 +33,20 @@ has a private setter and every change goes through a method:
   `TicketsSold` below zero. Those two are the only way the counter moves.
 - `Order.AddLine()` recalculates `TotalAmount` on every call, so the total can't drift from the lines
   it's meant to sum.
-- `Order.Cancel()` owns both `Status` and `CancelledAt` — two fields that must move together — and
-  refuses a second cancellation.
+- `Order.Cancel()` owns `Status`, `CancelledAt` and `RefundAmount` — fields that must move together
+  — and refuses a second cancellation, or a refund larger than the order total.
 - All three have validating constructors, so an invalid entity can't be built in the first place.
 
 Placing an order mutates the events and inserts the order, then commits once — a single transaction,
 so a partial failure can't oversell.
+
+Cancelling reverses that and works out what the customer gets back, which depends on the event:
+`Full` always refunds the line, `Tiered` pays everything up to a week out, half up to 48 hours,
+then nothing, and `NonRefundable` never pays. Each rule is an `IRefundPolicy`, and
+`RefundCalculator` takes every registered policy as an `IEnumerable<IRefundPolicy>` and indexes
+them by the kind they handle — so a new rule is a class and one registration, not a `switch` to
+hunt down. Because the policy hangs off the event, an order spanning several events refunds
+partially. Tickets go back to the pool whatever the money does.
 
 Deliberately stopped there: no aggregate roots, no domain events, no value objects. Three invariants
 don't warrant them.
@@ -99,8 +107,9 @@ dotnet test
 Needs Docker running. These go through `WebApplicationFactory`, so real HTTP requests hit the
 real pipeline — auth, routing, model binding, error handling — and Testcontainers starts a
 throwaway PostgreSQL container per test class, so they run against the same database engine as
-production. Covered: the happy paths, 404s, overselling, cancelling twice, bad input, and
-missing or wrong API keys.
+production. Covered: the happy paths, 404s, overselling, cancelling twice, bad input, the refund
+policies including an order spanning events with three different ones, and missing or wrong API
+keys.
 
 I started with in-memory SQLite to avoid the Docker dependency and swapped it out after hitting
 the reason not to: EF Core's SQLite provider refuses to `ORDER BY` a `DateTimeOffset`, so every

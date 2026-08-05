@@ -1,5 +1,6 @@
 using TicketHub.Domain.Entities;
 using TicketHub.Domain.Exceptions;
+using TicketHub.Domain.Refunds;
 using TicketHub.Domain.Repositories;
 
 namespace TicketHub.Domain.Services;
@@ -7,6 +8,7 @@ namespace TicketHub.Domain.Services;
 public class OrderService(
     IOrderRepository orderRepository,
     IEventRepository eventRepository,
+    IRefundCalculator refundCalculator,
     IUnitOfWork unitOfWork) : IOrderService
 {
     public async Task<Order> PlaceOrderAsync(
@@ -55,15 +57,26 @@ public class OrderService(
         var order = await orderRepository.GetByIdAsync(orderId, ct)
             ?? throw new NotFoundException(nameof(Order), orderId);
 
-        // Cancel first: it rejects an already-cancelled order before any tickets are released,
-        // so a double cancel can't hand stock back twice.
-        order.Cancel(DateTimeOffset.UtcNow);
+        var cancelledAt = DateTimeOffset.UtcNow;
+
+        // Loading and pricing are both read-only, so Cancel still runs before anything mutates:
+        // an already-cancelled order is rejected before a single ticket is released, and a double
+        // cancel can't hand stock back twice.
+        var refundable = new List<(OrderLine Line, Event Evt)>(order.Lines.Count);
 
         foreach (var line in order.Lines)
         {
             var evt = await eventRepository.GetByIdAsync(line.EventId, ct)
                 ?? throw new NotFoundException(nameof(Event), line.EventId);
 
+            refundable.Add((line, evt));
+        }
+
+        order.Cancel(cancelledAt, refundCalculator.CalculateRefund(refundable, cancelledAt));
+
+        // Tickets go back to the pool whatever the events refunded in money.
+        foreach (var (line, evt) in refundable)
+        {
             evt.ReleaseTickets(line.Quantity);
         }
 

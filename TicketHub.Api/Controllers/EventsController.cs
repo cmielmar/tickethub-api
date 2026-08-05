@@ -17,7 +17,7 @@ public class EventsController(IEventService eventService) : ControllerBase
     {
         var evt = await eventService.CreateEventAsync(
             request.Name, request.Venue, request.Category, request.StartsAt,
-            request.TicketPrice, request.TicketCapacity, ct);
+            request.TicketPrice, request.TicketCapacity, request.RefundPolicy, ct);
 
         var response = EventResponse.FromEntity(evt);
         return CreatedAtAction(nameof(GetEvent), new { eventId = evt.Id }, response);

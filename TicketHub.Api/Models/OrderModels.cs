@@ -13,10 +13,10 @@ public record OrderLineResponse(Guid Id, Guid EventId, int Quantity, decimal Uni
 }
 
 public record OrderResponse(
-    Guid Id, string CustomerEmail, OrderStatus Status, decimal TotalAmount,
+    Guid Id, string CustomerEmail, OrderStatus Status, decimal TotalAmount, decimal? RefundAmount,
     DateTimeOffset CreatedAt, DateTimeOffset? CancelledAt, IReadOnlyList<OrderLineResponse> Lines)
 {
     public static OrderResponse FromEntity(Order o) => new(
-        o.Id, o.CustomerEmail, o.Status, o.TotalAmount, o.CreatedAt, o.CancelledAt,
+        o.Id, o.CustomerEmail, o.Status, o.TotalAmount, o.RefundAmount, o.CreatedAt, o.CancelledAt,
         o.Lines.Select(OrderLineResponse.FromEntity).ToList());
 }

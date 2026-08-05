@@ -11,11 +11,22 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
 {
     private readonly HttpClient client = factory.CreateAuthenticatedClient();
 
-    private async Task<EventResponse> CreateEventAsync(int capacity = 10, decimal price = 20.00m)
+    private async Task<EventResponse> CreateEventAsync(
+        int capacity = 10,
+        decimal price = 20.00m,
+        RefundPolicyKind refundPolicy = RefundPolicyKind.Full,
+        int startsInDays = 10)
     {
         var response = await client.PostAsJsonAsync("/api/events", new CreateEventRequest(
-            "Test Concert", "Test Hall", "Music", DateTimeOffset.UtcNow.AddDays(10), price, capacity));
+            "Test Concert", "Test Hall", "Music", DateTimeOffset.UtcNow.AddDays(startsInDays),
+            price, capacity, refundPolicy));
         return (await response.Content.ReadFromJsonAsync<EventResponse>())!;
+    }
+
+    private async Task<OrderResponse> PlaceOrderAsync(string email, params OrderLineRequest[] lines)
+    {
+        var response = await client.PostAsJsonAsync("/api/orders", new PlaceOrderRequest(email, lines));
+        return (await response.Content.ReadFromJsonAsync<OrderResponse>())!;
     }
 
     [Fact]
@@ -108,6 +119,97 @@ public class OrdersApiTests(CustomWebApplicationFactory factory) : IClassFixture
         var response = await client.PostAsync($"/api/orders/{Guid.NewGuid()}/cancel", content: null);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CancelOrder_RefundsInFull_UnderTheDefaultPolicy()
+    {
+        var evt = await CreateEventAsync(capacity: 10, price: 20.00m);
+        var order = await PlaceOrderAsync("refund-full@example.com", new OrderLineRequest(evt.Id, 2));
+
+        var response = await client.PostAsync($"/api/orders/{order.Id}/cancel", content: null);
+        var cancelled = await response.Content.ReadFromJsonAsync<OrderResponse>();
+
+        Assert.Equal(40.00m, cancelled!.RefundAmount);
+    }
+
+    [Fact]
+    public async Task CancelOrder_RefundsHalf_WhenATieredEventIsInsideTheWeek()
+    {
+        var evt = await CreateEventAsync(
+            capacity: 10, price: 20.00m, refundPolicy: RefundPolicyKind.Tiered, startsInDays: 3);
+        var order = await PlaceOrderAsync("refund-tiered@example.com", new OrderLineRequest(evt.Id, 2));
+
+        var response = await client.PostAsync($"/api/orders/{order.Id}/cancel", content: null);
+        var cancelled = await response.Content.ReadFromJsonAsync<OrderResponse>();
+
+        Assert.Equal(20.00m, cancelled!.RefundAmount);
+    }
+
+    [Fact]
+    public async Task CancelOrder_ReturnsTicketsButNoMoney_ForANonRefundableEvent()
+    {
+        var evt = await CreateEventAsync(
+            capacity: 10, price: 20.00m, refundPolicy: RefundPolicyKind.NonRefundable);
+        var order = await PlaceOrderAsync("refund-none@example.com", new OrderLineRequest(evt.Id, 3));
+
+        var response = await client.PostAsync($"/api/orders/{order.Id}/cancel", content: null);
+        var cancelled = await response.Content.ReadFromJsonAsync<OrderResponse>();
+
+        Assert.Equal(0m, cancelled!.RefundAmount);
+
+        var refreshed = await client.GetFromJsonAsync<EventResponse>($"/api/events/{evt.Id}");
+        Assert.Equal(10, refreshed!.TicketsRemaining);
+    }
+
+    [Fact]
+    public async Task CancelOrder_RefundsPartially_WhenLinesSpanEventsWithDifferentPolicies()
+    {
+        var full = await CreateEventAsync(capacity: 10, price: 20.00m);
+        var tiered = await CreateEventAsync(
+            capacity: 10, price: 20.00m, refundPolicy: RefundPolicyKind.Tiered, startsInDays: 3);
+        var none = await CreateEventAsync(
+            capacity: 10, price: 20.00m, refundPolicy: RefundPolicyKind.NonRefundable);
+
+        var order = await PlaceOrderAsync(
+            "refund-mixed@example.com",
+            new OrderLineRequest(full.Id, 1),
+            new OrderLineRequest(tiered.Id, 1),
+            new OrderLineRequest(none.Id, 1));
+
+        Assert.Equal(60.00m, order.TotalAmount);
+
+        var response = await client.PostAsync($"/api/orders/{order.Id}/cancel", content: null);
+        var cancelled = await response.Content.ReadFromJsonAsync<OrderResponse>();
+
+        // 20.00 full + 10.00 half + 0.00 non-refundable.
+        Assert.Equal(30.00m, cancelled!.RefundAmount);
+    }
+
+    [Fact]
+    public async Task PlaceOrder_LeavesRefundAmountUnset_UntilCancellation()
+    {
+        var evt = await CreateEventAsync(capacity: 10);
+        var order = await PlaceOrderAsync("refund-unset@example.com", new OrderLineRequest(evt.Id, 1));
+
+        Assert.Null(order.RefundAmount);
+    }
+
+    [Fact]
+    public async Task CreateEvent_ReturnsBadRequest_ForAnUndefinedRefundPolicy()
+    {
+        var response = await client.PostAsJsonAsync("/api/events", new
+        {
+            Name = "Test Concert",
+            Venue = "Test Hall",
+            Category = "Music",
+            StartsAt = DateTimeOffset.UtcNow.AddDays(10),
+            TicketPrice = 20.00m,
+            TicketCapacity = 10,
+            RefundPolicy = 99,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]

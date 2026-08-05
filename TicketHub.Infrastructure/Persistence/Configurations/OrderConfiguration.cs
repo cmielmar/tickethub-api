@@ -12,6 +12,7 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
 
         builder.Property(o => o.CustomerEmail).IsRequired().HasMaxLength(320);
         builder.Property(o => o.TotalAmount).HasColumnType("numeric(10,2)");
+        builder.Property(o => o.RefundAmount).HasColumnType("numeric(10,2)");
 
         // Supports "WHERE CustomerEmail = x ORDER BY CreatedAt" without an in-memory sort.
         builder.HasIndex(o => new { o.CustomerEmail, o.CreatedAt });
