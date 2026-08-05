@@ -11,7 +11,49 @@ public class OrderService(
     IRefundCalculator refundCalculator,
     IUnitOfWork unitOfWork) : IOrderService
 {
-    public async Task<Order> PlaceOrderAsync(
+    /// <summary>
+    /// Both operations read an <see cref="Event"/>, decide against what they read, and write it
+    /// back, so both can lose that race. Three attempts is enough for the case this exists for:
+    /// a burst of buyers on the last few tickets, where each retry re-reads and either succeeds
+    /// or finds the event genuinely sold out.
+    /// </summary>
+    private const int MaxAttempts = 3;
+
+    public Task<Order> PlaceOrderAsync(
+        string customerEmail, IReadOnlyList<OrderLineItem> lines, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => PlaceOrderOnceAsync(customerEmail, lines, ct));
+
+    public Task<Order> CancelOrderAsync(Guid orderId, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => CancelOrderOnceAsync(orderId, ct));
+
+    /// <summary>
+    /// Retries an operation whose optimistic-concurrency check failed. The final attempt's
+    /// exception is allowed out; because <see cref="ConcurrencyConflictException"/> is a
+    /// <see cref="ConflictException"/>, a caller who never wins the race still gets a 409 rather
+    /// than a 500.
+    /// </summary>
+    private async Task<T> RetryOnConflictAsync<T>(Func<Task<T>> operation)
+    {
+        var attempt = 0;
+
+        while (true)
+        {
+            attempt++;
+
+            try
+            {
+                return await operation();
+            }
+            catch (ConcurrencyConflictException) when (attempt < MaxAttempts)
+            {
+                // Drop everything read so far; the next attempt re-reads the current state and
+                // re-runs the capacity check against it, rather than against a stale count.
+                unitOfWork.DiscardChanges();
+            }
+        }
+    }
+
+    private async Task<Order> PlaceOrderOnceAsync(
         string customerEmail, IReadOnlyList<OrderLineItem> lines, CancellationToken ct = default)
     {
         if (lines.Count == 0)
@@ -52,7 +94,7 @@ public class OrderService(
         string customerEmail, int page, int pageSize, CancellationToken ct = default)
         => orderRepository.GetForCustomerAsync(customerEmail, page, pageSize, ct);
 
-    public async Task<Order> CancelOrderAsync(Guid orderId, CancellationToken ct = default)
+    private async Task<Order> CancelOrderOnceAsync(Guid orderId, CancellationToken ct = default)
     {
         var order = await orderRepository.GetByIdAsync(orderId, ct)
             ?? throw new NotFoundException(nameof(Order), orderId);

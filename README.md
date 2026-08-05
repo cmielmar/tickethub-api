@@ -51,11 +51,16 @@ partially. Tickets go back to the pool whatever the money does.
 Deliberately stopped there: no aggregate roots, no domain events, no value objects. Three invariants
 don't warrant them.
 
-There's a race here worth being upfront about: capacity is read and then written with nothing
-in between, so two orders arriving at the same time for the last two tickets can both succeed.
-Fixing it properly means a `RowVersion` on `Event` with retry, or a `SELECT ... FOR UPDATE`
-row lock. I skipped both and documented the gap rather than shipping something I hadn't
-exercised under contention.
+Capacity is read and then written, so simultaneous orders for the last few tickets race. That's
+handled optimistically: `Event` carries PostgreSQL's `xmin` system column as a concurrency token,
+so an `UPDATE` built from a stale read matches no rows and fails instead of overwriting. The
+service then re-reads and tries again, up to three times, and a buyer who never wins gets the same
+409 as one who arrived after the last ticket went — from their side those are the same event.
+
+Optimistic rather than a `SELECT ... FOR UPDATE` row lock because contention here is near zero
+except in the last moments before a sellout; taking a lock on every order to protect a rare case
+is the wrong trade. There's a test that fires 25 simultaneous orders at a two-ticket event, and it
+was watched failing — 25 accepted, counter left at 1 — before any of this was written.
 
 ## Projects
 
@@ -107,9 +112,9 @@ dotnet test
 Needs Docker running. These go through `WebApplicationFactory`, so real HTTP requests hit the
 real pipeline — auth, routing, model binding, error handling — and Testcontainers starts a
 throwaway PostgreSQL container per test class, so they run against the same database engine as
-production. Covered: the happy paths, 404s, overselling, cancelling twice, bad input, the refund
-policies including an order spanning events with three different ones, and missing or wrong API
-keys.
+production. Covered: the happy paths, 404s, overselling under 25 simultaneous orders, cancelling
+twice, bad input, the refund policies including an order spanning events with three different
+ones, and missing or wrong API keys.
 
 I started with in-memory SQLite to avoid the Docker dependency and swapped it out after hitting
 the reason not to: EF Core's SQLite provider refuses to `ORDER BY` a `DateTimeOffset`, so every
@@ -121,7 +126,6 @@ different semantics from the real one tells you things that aren't true.
 - No payments. An order is placed without one; a real system would want a gateway and probably
   a `Pending` status first.
 - No user accounts — one shared API key instead of JWT or OAuth.
-- No concurrency control on capacity, as above.
 - Offset pagination (`Skip`/`Take`). Fine here; you'd want keyset pagination if the tables got
   large and people paged deep into them. Page inputs are still bounded at the API edge so invalid
   values return a 400 instead of leaking into EF.

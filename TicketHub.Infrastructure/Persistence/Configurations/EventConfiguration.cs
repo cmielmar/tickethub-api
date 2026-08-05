@@ -23,5 +23,18 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.HasIndex(e => e.StartsAt);
 
         builder.Ignore(e => e.TicketsRemaining);
+
+        // Optimistic concurrency on TicketsSold, using the xmin system column PostgreSQL already
+        // maintains on every row. Nothing is added to the table and nothing is added to Event —
+        // it's a shadow property, so the domain stays free of a persistence concern.
+        //
+        // The UPDATE then carries "WHERE Id = @id AND xmin = @readVersion", so a second
+        // transaction working from the same stale read of TicketsSold affects zero rows and EF
+        // raises DbUpdateConcurrencyException instead of silently overwriting the first.
+        builder.Property<uint>("Version")
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
     }
 }
