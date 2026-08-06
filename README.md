@@ -125,7 +125,11 @@ different semantics from the real one tells you things that aren't true.
 
 - No payments. An order is placed without one; a real system would want a gateway and probably
   a `Pending` status first.
-- No user accounts — one shared API key instead of JWT or OAuth.
+- No user accounts — one shared API key instead of JWT or OAuth. Worth being explicit about what
+  that costs: every caller is the same principal, so there's nothing to scope data against.
+  Anyone holding the key can read or cancel anyone's orders, and order on their behalf. That's a
+  consequence of the choice rather than an oversight — fixing it means real identity on the
+  token and authorising per customer, not just swapping the key for a JWT.
 - Offset pagination (`Skip`/`Take`). Fine here; you'd want keyset pagination if the tables got
   large and people paged deep into them. Page inputs are still bounded at the API edge so invalid
   values return a 400 instead of leaking into EF.
